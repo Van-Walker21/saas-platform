@@ -1,0 +1,155 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Tenant {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  users               User[]
+  apiKeys             ApiKey[]
+  integrations        Integration[]
+  collectionsPolicies CollectionsPolicy[]
+  collectionsCalls    CollectionsCall[]
+  promisesToPay       PromiseToPay[]
+
+  @@map("tenants")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  tenantId     String   @map("tenant_id")
+  email        String
+  passwordHash String   @map("password_hash")
+  role         Role     @default(OWNER)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, email])
+  @@map("users")
+}
+
+enum Role {
+  OWNER
+  ADMIN
+}
+
+model ApiKey {
+  id         String    @id @default(uuid())
+  tenantId   String    @map("tenant_id")
+  name       String
+  keyHash    String    @map("key_hash")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  lastUsedAt DateTime? @map("last_used_at")
+  active     Boolean   @default(true)
+  validUntil DateTime? @map("valid_until")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@map("api_keys")
+}
+
+model Integration {
+  id           String            @id @default(uuid())
+  tenantId     String            @map("tenant_id")
+  provider     IntegrationProvider
+  providerName String            @map("provider_name") // e.g. "xero", "stripe"
+  status       IntegrationStatus @default(DISCONNECTED)
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
+
+  tenant      Tenant                 @relation(fields: [tenantId], references: [id])
+  credentials IntegrationCredential?
+
+  @@map("integrations")
+}
+
+enum IntegrationProvider {
+  ACCOUNTING
+  PAYMENTS
+  OTHER
+}
+
+enum IntegrationStatus {
+  CONNECTED
+  DISCONNECTED
+  ERROR
+}
+
+model IntegrationCredential {
+  id                String    @id @default(uuid())
+  integrationId     String    @unique @map("integration_id")
+  accessTokenEnc    String    @map("access_token_enc")
+  refreshTokenEnc   String?   @map("refresh_token_enc")
+  expiresAt         DateTime? @map("expires_at")
+  providerAccountId String?   @map("provider_account_id")
+  metadataJson      Json?     @map("metadata_json")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  integration Integration @relation(fields: [integrationId], references: [id])
+
+  @@map("integration_credentials")
+}
+
+model CollectionsPolicy {
+  id                         String   @id @default(uuid())
+  tenantId                   String   @map("tenant_id")
+  maxSettlementDiscountPercent Decimal  @map("max_settlement_discount_percent")
+  canOfferPaymentPlan        Boolean  @map("can_offer_payment_plan")
+  allowedInstallments        Json     @map("allowed_installments") // int[]
+  minInstallmentAmount       Decimal  @map("min_installment_amount")
+  canWaiveLateFees           Boolean  @map("can_waive_late_fees")
+  createdAt                  DateTime @default(now()) @map("created_at")
+  updatedAt                  DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@map("collections_policies")
+}
+
+model CollectionsCall {
+  id                 String   @id @default(uuid())
+  tenantId           String   @map("tenant_id")
+  customerExternalId String   @map("customer_external_id")
+  callId             String   @map("call_id")
+  outcomeType        CallOutcomeType @map("outcome_type")
+  summary            String?
+  metadata           Json?
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@map("collections_calls")
+}
+
+enum CallOutcomeType {
+  PAID_IN_FULL
+  PAYMENT_PLAN
+  PROMISE_TO_PAY
+  DISPUTE
+  NO_CONTACT
+}
+
+model PromiseToPay {
+  id                 String   @id @default(uuid())
+  tenantId           String   @map("tenant_id")
+  customerExternalId String   @map("customer_external_id")
+  promisedDate       DateTime @map("promised_date") @db.Date
+  promisedAmount     Decimal  @map("promised_amount")
+  notes              String?
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@map("promises_to_pay")
+}
